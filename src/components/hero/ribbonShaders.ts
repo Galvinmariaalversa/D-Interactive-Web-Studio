@@ -5,6 +5,7 @@ export const RIBBON_VERTEX_SHADER = /* glsl */ `
   uniform float uScroll;
   uniform vec2 uMouse;
   uniform float uMotionScale;
+  uniform float uDeformIntensity;
 
   varying vec2 vUv;
   varying vec3 vWorldNormal;
@@ -22,25 +23,23 @@ export const RIBBON_VERTEX_SHADER = /* glsl */ `
     // Exact 14.0-second seamless cycle (integer multiples of phase only)
     float phase = (uTime / LOOP_DURATION) * TWO_PI;
 
-    // Subtle 3/10 organic breathing & gentle longitudinal undulation
-    float wavePrimary = sin(uv.x * TWO_PI - phase) * 0.055;
-    float waveSecondary = cos(uv.x * 4.0 * 3.14159265 + phase) * 0.018;
-    float waveVertical = sin(uv.x * TWO_PI * 0.75 + phase) * 0.042;
-    float breath = sin(2.0 * phase) * 0.012 * uMotionScale;
+    // Subtle organic breathing & gentle longitudinal undulation scaled by uDeformIntensity (~0.3 desktop)
+    float dScale = uDeformIntensity * uMotionScale;
+    float wavePrimary = sin(uv.x * TWO_PI - phase) * 0.16;
+    float waveSecondary = cos(uv.x * 4.0 * 3.14159265 + phase) * 0.055;
+    float waveVertical = sin(uv.x * TWO_PI + phase) * 0.12;
+    float breath = sin(2.0 * phase) * 0.036;
 
-    // Subtle reversible scroll-linked helical lift
-    float scrollLift = uScroll * 0.28 * sin(uv.x * 3.14159265);
-
-    // Restrained cursor-linked local swell
+    // Restrained cursor-linked local swell (disabled when frozen)
     float mouseSwell =
       (uMouse.x * sin(uv.x * 4.2) + uMouse.y * cos(uv.x * 4.2)) * 0.045 * uMotionScale;
 
     vec3 displacement =
-      normal * ((wavePrimary * 0.28 + waveSecondary + breath) * uMotionScale) +
+      normal * ((wavePrimary * 0.28 + waveSecondary + breath) * dScale) +
       vec3(
         mouseSwell * 0.25,
-        (waveVertical * uMotionScale) + scrollLift + mouseSwell * 0.22,
-        wavePrimary * 0.48 * uMotionScale
+        (waveVertical * dScale) + mouseSwell * 0.22,
+        wavePrimary * 0.48 * dScale
       );
 
     pos += displacement;
@@ -57,6 +56,7 @@ export const RIBBON_FRAGMENT_SHADER = /* glsl */ `
   uniform float uTime;
   uniform float uOpacity;
   uniform float uMotionScale;
+  uniform float uHighlightReveal;
 
   uniform vec3 uBaseDark;
   uniform vec3 uBaseViolet;
@@ -200,7 +200,7 @@ export const RIBBON_FRAGMENT_SHADER = /* glsl */ `
 
     vec3 color =
       chromeBase * troughMask +
-      (envReflection * 0.96 + rimGlow + specular) * depthWeight * headerRestraint;
+      (envReflection * 0.96 + rimGlow + specular) * depthWeight * headerRestraint * uHighlightReveal;
 
     float alpha = clamp((0.97 + 0.03 * fresnelBroad) * uOpacity, 0.0, 1.0);
 

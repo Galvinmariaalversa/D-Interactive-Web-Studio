@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
+import { Pause, Play } from 'lucide-react';
+import { HERO_ANIMATION_CONFIG } from '../../constants/animation';
 import { HeroCanvas } from './HeroCanvas';
 import { Navbar } from './Navbar';
 import { HeroContent } from './HeroContent';
@@ -10,6 +12,8 @@ gsap.registerPlugin(ScrollTrigger);
 export const HeroSection: React.FC = () => {
   const sectionRef = useRef<HTMLElement | null>(null);
   const parallaxRef = useRef<HTMLDivElement | null>(null);
+  const contentScrollRef = useRef<HTMLDivElement | null>(null);
+  const hasPlayedEntranceRef = useRef<boolean>(false);
   const scrollProgressRef = useRef<number>(0);
   const mouseRef = useRef<{ x: number; y: number; active: boolean }>({
     x: 0,
@@ -17,10 +21,13 @@ export const HeroSection: React.FC = () => {
     active: false,
   });
 
+  const [isPaused, setIsPaused] = useState<boolean>(false);
   const [isReducedMotion, setIsReducedMotion] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   });
+
+  const motionDisabled = isReducedMotion || isPaused;
 
   // Track prefers-reduced-motion changes
   useEffect(() => {
@@ -41,7 +48,7 @@ export const HeroSection: React.FC = () => {
     if (!sectionEl || typeof window === 'undefined') return;
 
     const isFinePointer = window.matchMedia('(pointer: fine)').matches;
-    if (!isFinePointer || isReducedMotion) {
+    if (!isFinePointer || motionDisabled) {
       mouseRef.current.x = 0;
       mouseRef.current.y = 0;
       mouseRef.current.active = false;
@@ -91,28 +98,15 @@ export const HeroSection: React.FC = () => {
       sectionEl.removeEventListener('pointermove', handlePointerMove);
       sectionEl.removeEventListener('pointerleave', handlePointerLeave);
     };
-  }, [isReducedMotion]);
+  }, [motionDisabled]);
 
-  // GSAP entrance timeline + ScrollTrigger progress
+  // Coordinated 1.2s entrance timeline (runs once, never replays on scroll)
   useEffect(() => {
     const sectionEl = sectionRef.current;
     if (!sectionEl) return;
 
+    const { entrance } = HERO_ANIMATION_CONFIG;
     const ctx = gsap.context(() => {
-      // Track scroll progress through the hero (0 -> 1) without React re-renders
-      ScrollTrigger.create({
-        trigger: sectionEl,
-        start: 'top top',
-        end: 'bottom top',
-        scrub: true,
-        onUpdate: (self) => {
-          scrollProgressRef.current = self.progress;
-        },
-        onLeaveBack: () => {
-          scrollProgressRef.current = 0;
-        },
-      });
-
       const nav = sectionEl.querySelector('[data-hero-nav]');
       const eyebrow = sectionEl.querySelector('[data-hero-item="eyebrow"]');
       const headline1 = sectionEl.querySelector('[data-hero-item="headline-1"]');
@@ -120,74 +114,145 @@ export const HeroSection: React.FC = () => {
       const description = sectionEl.querySelector('[data-hero-item="description"]');
       const ctas = sectionEl.querySelector('[data-hero-item="ctas"]');
       const highlights = sectionEl.querySelector('[data-hero-item="highlights"]');
+      const allItems = [
+        nav,
+        eyebrow,
+        headline1,
+        headline2,
+        description,
+        ctas,
+        highlights,
+      ].filter(Boolean);
 
-      if (isReducedMotion) {
-        gsap.set(
-          [nav, eyebrow, headline1, headline2, description, ctas, highlights].filter(Boolean),
-          { autoAlpha: 1, y: 0, clearProps: 'transform' }
-        );
+      if (isReducedMotion || hasPlayedEntranceRef.current) {
+        gsap.set(allItems, { autoAlpha: 1, y: 0, clearProps: 'transform' });
+        hasPlayedEntranceRef.current = true;
         return;
       }
+
+      hasPlayedEntranceRef.current = true;
 
       const tl = gsap.timeline({
         defaults: { ease: 'power3.out' },
       });
 
+      // 0.0–0.55s: subtle nav opacity reveal (logo remains visible & legible immediately)
       if (nav) {
         tl.fromTo(
           nav,
-          { autoAlpha: 0, y: -14 },
-          { autoAlpha: 1, y: 0, duration: 0.7 },
-          0.05
+          { opacity: 0.72, y: -6 },
+          { opacity: 1, y: 0, duration: entrance.navDuration },
+          entrance.navStart
         );
       }
 
+      // 0.30s: eyebrow subtle rise
       if (eyebrow) {
         tl.fromTo(
           eyebrow,
-          { autoAlpha: 0, y: 16 },
-          { autoAlpha: 1, y: 0, duration: 0.65 },
-          0.14
+          { autoAlpha: 0, y: 12 },
+          { autoAlpha: 1, y: 0, duration: 0.5 },
+          entrance.eyebrowStart
         );
       }
 
+      // 0.36–1.0s: restrained staggered headline vertical translate
       const headlines = [headline1, headline2].filter(Boolean);
       if (headlines.length > 0) {
         tl.fromTo(
           headlines,
-          { autoAlpha: 0, y: 26 },
-          { autoAlpha: 1, y: 0, duration: 0.85, stagger: 0.12 },
-          0.22
+          { autoAlpha: 0, y: 16 },
+          { autoAlpha: 1, y: 0, duration: entrance.headlineDuration, stagger: 0.08 },
+          entrance.headlineStart
         );
       }
 
+      // 0.60–1.15s: supporting description
       if (description) {
         tl.fromTo(
           description,
-          { autoAlpha: 0, y: 18 },
-          { autoAlpha: 1, y: 0, duration: 0.7 },
-          0.44
+          { autoAlpha: 0, y: 12 },
+          { autoAlpha: 1, y: 0, duration: entrance.bodyDuration },
+          entrance.bodyStart
         );
       }
 
+      // 0.72–1.18s: primary & secondary CTAs
       if (ctas) {
         tl.fromTo(
           ctas,
-          { autoAlpha: 0, y: 18 },
-          { autoAlpha: 1, y: 0, duration: 0.68 },
-          0.56
+          { autoAlpha: 0, y: 12 },
+          { autoAlpha: 1, y: 0, duration: 0.46 },
+          entrance.ctaStart
         );
       }
 
+      // 0.82–1.20s: capability highlights
       if (highlights) {
         tl.fromTo(
           highlights,
-          { autoAlpha: 0, y: 14 },
-          { autoAlpha: 1, y: 0, duration: 0.65 },
-          0.68
+          { autoAlpha: 0, y: 10 },
+          { autoAlpha: 1, y: 0, duration: entrance.totalDurationSec - entrance.highlightsStart },
+          entrance.highlightsStart
         );
       }
     }, sectionRef);
+
+    return () => {
+      ctx.revert();
+    };
+  }, [isReducedMotion]);
+
+  // Reversible ScrollTrigger progress + Stages C–D hero content transition
+  useEffect(() => {
+    const sectionEl = sectionRef.current;
+    if (!sectionEl) return;
+
+    const { stageBEnd } = HERO_ANIMATION_CONFIG.scroll;
+
+    const applyContentScroll = (progress: number) => {
+      const contentEl = contentScrollRef.current;
+      if (!contentEl) return;
+
+      if (isReducedMotion) {
+        gsap.set(contentEl, { opacity: 1, y: 0 });
+        return;
+      }
+
+      if (progress <= stageBEnd) {
+        // Stages A–B (0–25%): keep headline, description & CTAs completely crisp
+        gsap.set(contentEl, { opacity: 1, y: 0 });
+        return;
+      }
+
+      // Stages C–D (25–100%): subtle reversible lift & fade
+      const t = Math.min(1, Math.max(0, (progress - stageBEnd) / (1 - stageBEnd)));
+      const eased = t * t * (3 - 2 * t);
+      gsap.set(contentEl, {
+        opacity: 1 - eased * 0.82,
+        y: -eased * 28,
+      });
+    };
+
+    const ctx = gsap.context(() => {
+      ScrollTrigger.create({
+        trigger: sectionEl,
+        start: 'top top',
+        end: 'bottom top',
+        scrub: true,
+        onUpdate: (self) => {
+          scrollProgressRef.current = self.progress;
+          applyContentScroll(self.progress);
+        },
+        onLeaveBack: () => {
+          scrollProgressRef.current = 0;
+          applyContentScroll(0);
+        },
+      });
+    }, sectionRef);
+
+    // Sync initial state on mount/reduced-motion toggle
+    applyContentScroll(scrollProgressRef.current);
 
     return () => {
       ctx.revert();
@@ -210,6 +275,7 @@ export const HeroSection: React.FC = () => {
           scrollProgressRef={scrollProgressRef}
           mouseRef={mouseRef}
           isReducedMotion={isReducedMotion}
+          isPaused={isPaused}
           className="h-full w-full pointer-events-none"
         />
       </div>
@@ -244,8 +310,31 @@ export const HeroSection: React.FC = () => {
       {/* Layer 5: Floating Navigation & Logo */}
       <Navbar />
 
-      {/* Layer 4: Centered Hero Copy & CTAs */}
-      <HeroContent parallaxRef={parallaxRef} />
+      {/* Layer 4: Centered Hero Copy & CTAs (dedicated scroll-stage wrapper) */}
+      <div
+        ref={contentScrollRef}
+        className="relative z-10 flex flex-1 flex-col will-change-[transform,opacity]"
+      >
+        <HeroContent parallaxRef={parallaxRef} />
+      </div>
+
+      {/* Accessible Pause-Motion Control (hidden when OS reduced-motion is active) */}
+      {!isReducedMotion && (
+        <button
+          type="button"
+          onClick={() => setIsPaused((prev) => !prev)}
+          aria-pressed={isPaused}
+          aria-label={isPaused ? 'Resume background animation' : 'Pause background animation'}
+          title={isPaused ? 'Resume background animation' : 'Pause background animation'}
+          className="absolute bottom-5 right-5 z-40 inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/[0.14] bg-[#05030D]/60 text-[#B8B8C7] backdrop-blur-md transition-colors duration-200 hover:border-white/30 hover:bg-[#0c081d]/80 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] focus-visible:ring-offset-2 focus-visible:ring-offset-[#05030D]"
+        >
+          {isPaused ? (
+            <Play className="h-3.5 w-3.5 translate-x-[0.5px]" aria-hidden="true" />
+          ) : (
+            <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+          )}
+        </button>
+      )}
     </section>
   );
 };

@@ -1,7 +1,8 @@
-import { Component, useEffect, useRef, useState } from 'react';
+import { Component, useCallback, useEffect, useRef, useState } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { ACESFilmicToneMapping } from 'three';
+import { HERO_ANIMATION_CONFIG } from '../../constants/animation';
 import { RibbonScene } from './RibbonScene';
 import { WebGLFallback } from './WebGLFallback';
 
@@ -9,6 +10,7 @@ export interface HeroCanvasProps {
   scrollProgressRef: React.MutableRefObject<number>;
   mouseRef: React.MutableRefObject<{ x: number; y: number; active: boolean }>;
   isReducedMotion: boolean;
+  isPaused?: boolean;
   className?: string;
 }
 
@@ -16,7 +18,10 @@ interface ErrorBoundaryState {
   hasError: boolean;
 }
 
-class CanvasErrorBoundary extends Component<{ children: ReactNode; fallback: ReactNode }, ErrorBoundaryState> {
+class CanvasErrorBoundary extends Component<
+  { children: ReactNode; fallback: ReactNode },
+  ErrorBoundaryState
+> {
   state: ErrorBoundaryState = { hasError: false };
 
   static getDerivedStateFromError(): ErrorBoundaryState {
@@ -49,10 +54,21 @@ function detectWebGLSupport(): boolean {
   }
 }
 
+type ViewportTier = 'mobile' | 'tablet' | 'desktop';
+
+function getViewportTier(): ViewportTier {
+  if (typeof window === 'undefined') return 'desktop';
+  const w = window.innerWidth;
+  if (w < 768) return 'mobile';
+  if (w < 1024) return 'tablet';
+  return 'desktop';
+}
+
 export function HeroCanvas({
   scrollProgressRef,
   mouseRef,
   isReducedMotion,
+  isPaused = false,
   className = '',
 }: HeroCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -60,18 +76,21 @@ export function HeroCanvas({
 
   const [webglAvailable, setWebglAvailable] = useState<boolean>(() => detectWebGLSupport());
   const [contextLost, setContextLost] = useState(false);
-  const [isMobile, setIsMobile] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 768 : false
-  );
+  const [tier, setTier] = useState<ViewportTier>(() => getViewportTier());
   const [isVisible, setIsVisible] = useState(true);
   const [isTabActive, setIsTabActive] = useState<boolean>(() =>
     typeof document !== 'undefined' ? !document.hidden : true
   );
+  const [isLowPerf, setIsLowPerf] = useState(false);
 
-  // Track responsive viewport breakpoint for mobile LOD & DPR capping
+  const handleLowPerf = useCallback(() => {
+    setIsLowPerf(true);
+  }, []);
+
+  // Track responsive viewport breakpoint for LOD & DPR tiering
   useEffect(() => {
     const handleResize = () => {
-      setIsMobile(window.innerWidth < 768);
+      setTier(getViewportTier());
     };
     window.addEventListener('resize', handleResize, { passive: true });
     return () => window.removeEventListener('resize', handleResize);
@@ -125,7 +144,19 @@ export function HeroCanvas({
     );
   }
 
-  const shouldRender = isVisible && isTabActive;
+  const isMobile = tier === 'mobile';
+  const perf = HERO_ANIMATION_CONFIG.performance;
+  const dpr: [number, number] = isLowPerf
+    ? perf.lowPerfDpr
+    : tier === 'mobile'
+      ? perf.mobileDpr
+      : tier === 'tablet'
+        ? perf.tabletDpr
+        : perf.desktopDpr;
+
+  const isFrozen = isPaused || isReducedMotion;
+  const frameloop: 'always' | 'demand' | 'never' =
+    !isVisible || !isTabActive ? 'never' : isFrozen ? 'demand' : 'always';
 
   return (
     <div
@@ -136,8 +167,8 @@ export function HeroCanvas({
       <CanvasErrorBoundary fallback={<WebGLFallback />}>
         <Canvas
           className="h-full w-full pointer-events-none"
-          dpr={isMobile ? [1, 1.5] : [1, 2]}
-          frameloop={shouldRender ? 'always' : 'never'}
+          dpr={dpr}
+          frameloop={frameloop}
           camera={{ position: [0, 0, isMobile ? 12.6 : 11.2], fov: 38, near: 0.1, far: 50 }}
           gl={{
             antialias: true,
@@ -174,7 +205,9 @@ export function HeroCanvas({
             scrollProgressRef={scrollProgressRef}
             mouseRef={mouseRef}
             isReducedMotion={isReducedMotion}
+            isPaused={isPaused}
             isMobile={isMobile}
+            onLowPerf={handleLowPerf}
           />
         </Canvas>
       </CanvasErrorBoundary>
