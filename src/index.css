@@ -1,0 +1,64 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+  --color-base: #05030D;
+  --color-electric-purple: #7928FF;
+  --color-neon-violet: #A855F7;
+  --color-electric-blue: #2563FF;
+  --color-neon-cyan: #00D9FF;
+  --color-text-primary: #FFFFFF;
+  --color-text-secondary: #B8B8C7;
+}
+
+:root {
+  --bg-base: #05030D;
+  --electric-purple: #7928FF;
+  --neon-violet: #A855F7;
+  --electric-blue: #2563FF;
+  --neon-cyan: #00D9FF;
+  --text-primary: #FFFFFF;
+  --text-secondary: #B8B8C7;
+  color-scheme: dark;
+}
+
+@layer base {
+  html {
+    background-color: var(--bg-base);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    overflow-x: clip;
+  }
+
+  body {
+    background-color: var(--bg-base);
+    color: var(--text-primary);
+    overflow-x: clip;
+    min-height: 100svh;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-display);
+  }
+
+  ::selection {
+    background-color: rgba(121, 40, 255, 0.45);
+    color: #FFFFFF;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--neon-cyan);
+    outline-offset: 3px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
