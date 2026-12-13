@@ -6,6 +6,7 @@ export const RIBBON_VERTEX_SHADER = /* glsl */ `
   uniform vec2 uMouse;
   uniform float uMotionScale;
   uniform float uDeformIntensity;
+  uniform float uLoopDuration;
 
   varying vec2 vUv;
   varying vec3 vWorldNormal;
@@ -13,15 +14,14 @@ export const RIBBON_VERTEX_SHADER = /* glsl */ `
   varying float vEdgeFactor;
 
   const float TWO_PI = 6.28318530718;
-  const float LOOP_DURATION = 14.0;
 
   void main() {
     vUv = uv;
     vEdgeFactor = aEdgeFactor;
 
     vec3 pos = position;
-    // Exact 14.0-second seamless cycle (integer multiples of phase only)
-    float phase = (uTime / LOOP_DURATION) * TWO_PI;
+    // Exact seamless periodic cycle synced to HERO_ANIMATION_CONFIG.loopDurationSec
+    float phase = (uTime / max(uLoopDuration, 0.001)) * TWO_PI;
 
     // Subtle organic breathing & gentle longitudinal undulation scaled by uDeformIntensity (~0.3 desktop)
     float dScale = uDeformIntensity * uMotionScale;
@@ -57,6 +57,8 @@ export const RIBBON_FRAGMENT_SHADER = /* glsl */ `
   uniform float uOpacity;
   uniform float uMotionScale;
   uniform float uHighlightReveal;
+  uniform float uLoopDuration;
+  uniform float uAudioEnergy;
 
   uniform vec3 uBaseDark;
   uniform vec3 uBaseViolet;
@@ -72,7 +74,6 @@ export const RIBBON_FRAGMENT_SHADER = /* glsl */ `
   varying float vEdgeFactor;
 
   const float TWO_PI = 6.28318530718;
-  const float LOOP_DURATION = 14.0;
 
   // High-contrast elongated studio softbox reflection band for authentic liquid chrome
   float softbox(vec3 refl, vec3 axis, float widthSharpness, float offset) {
@@ -108,10 +109,10 @@ export const RIBBON_FRAGMENT_SHADER = /* glsl */ `
     vec3 R = reflect(-V, N);
 
     float ndotv = max(dot(N, V), 0.0);
-    // Exact 14.0-second seamless cycle (integer multiples of phase)
-    float phase = (uTime / LOOP_DURATION) * TWO_PI;
-    float slowDrift = sin(phase) * 0.12 * uMotionScale;
-    float secondaryDrift = cos(2.0 * phase) * 0.06 * uMotionScale;
+    // Exact seamless periodic cycle (integer multiples of phase)
+    float phase = (uTime / max(uLoopDuration, 0.001)) * TWO_PI;
+    float slowDrift = sin(phase) * 0.14 * uMotionScale;
+    float secondaryDrift = cos(2.0 * phase) * 0.075 * uMotionScale;
 
     // Dual-layer liquid-chrome Fresnel:
     // - Broad velvet metallic wrap
@@ -198,9 +199,15 @@ export const RIBBON_FRAGMENT_SHADER = /* glsl */ `
     // Gentle highlight restraint over the top header / logo zone for crisp UI legibility
     float headerRestraint = 1.0 - 0.34 * smoothstep(1.9, 3.3, vWorldPos.y);
 
+    // Subtle audio-reactive specular / Fresnel shimmer (shape stays 100% locked)
+    float audioPulse = 1.0 + uAudioEnergy;
+
     vec3 color =
       chromeBase * troughMask +
-      (envReflection * 0.96 + rimGlow + specular) * depthWeight * headerRestraint * uHighlightReveal;
+      (envReflection * 0.96 * audioPulse + rimGlow * (1.0 + uAudioEnergy * 0.72) + specular * audioPulse) *
+        depthWeight *
+        headerRestraint *
+        uHighlightReveal;
 
     float alpha = clamp((0.97 + 0.03 * fresnelBroad) * uOpacity, 0.0, 1.0);
 
@@ -223,6 +230,7 @@ export const FLOOR_FRAGMENT_SHADER = /* glsl */ `
   uniform float uScroll;
   uniform vec2 uMouse;
   uniform float uMotionScale;
+  uniform float uLoopDuration;
   uniform vec3 uColorPurple;
   uniform vec3 uColorBlue;
   uniform vec3 uColorCyan;
@@ -230,12 +238,11 @@ export const FLOOR_FRAGMENT_SHADER = /* glsl */ `
   varying vec2 vUv;
 
   const float TWO_PI = 6.28318530718;
-  const float LOOP_DURATION = 14.0;
 
   void main() {
     vec2 p = vUv - vec2(0.5, 0.5);
-    // Exact 14.0-second seamless cycle
-    float phase = (uTime / LOOP_DURATION) * TWO_PI;
+    // Exact seamless periodic cycle synced to HERO_ANIMATION_CONFIG.loopDurationSec
+    float phase = (uTime / max(uLoopDuration, 0.001)) * TWO_PI;
     float drift = sin(phase) * 0.025 * uMotionScale;
     float ripple = 0.92 + 0.08 * sin(p.x * 16.0 - phase);
 

@@ -16,6 +16,7 @@ export interface RibbonSceneProps {
   isReducedMotion: boolean;
   isPaused: boolean;
   isMobile: boolean;
+  getAudioEnergy?: () => number;
   onLowPerf?: () => void;
 }
 
@@ -30,7 +31,7 @@ const PALETTE = {
 };
 
 const TWO_PI = Math.PI * 2;
-const { loopDurationSec, idle, cursor, entrance, scroll, performance } = HERO_ANIMATION_CONFIG;
+const { loopDurationSec, idle, cursor, entrance, scroll, performance, audio } = HERO_ANIMATION_CONFIG;
 
 const MAX_CURSOR_ROT = degToRad(cursor.maxRotationDeg);
 const IDLE_ROT_AMP = degToRad(idle.rotationAmpDeg);
@@ -59,6 +60,8 @@ function createLiquidChromeMaterial(): THREE.ShaderMaterial {
       uMotionScale: { value: 1.0 },
       uDeformIntensity: { value: idle.deformationIntensity },
       uHighlightReveal: { value: 0 },
+      uLoopDuration: { value: loopDurationSec },
+      uAudioEnergy: { value: 0 },
       uBaseDark: { value: PALETTE.baseDark.clone() },
       uBaseViolet: { value: PALETTE.baseViolet.clone() },
       uColorPurple: { value: PALETTE.purple.clone() },
@@ -83,6 +86,7 @@ function createFloorMaterial(): THREE.ShaderMaterial {
       uScroll: { value: 0 },
       uMouse: { value: new THREE.Vector2(0, 0) },
       uMotionScale: { value: 1.0 },
+      uLoopDuration: { value: loopDurationSec },
       uColorPurple: { value: PALETTE.purple.clone() },
       uColorBlue: { value: PALETTE.blue.clone() },
       uColorCyan: { value: PALETTE.cyan.clone() },
@@ -99,6 +103,7 @@ export function RibbonScene({
   isReducedMotion,
   isPaused,
   isMobile,
+  getAudioEnergy,
   onLowPerf,
 }: RibbonSceneProps) {
   const { camera, invalidate } = useThree();
@@ -115,7 +120,10 @@ export function RibbonScene({
   const ambientClockRef = useRef<number>(0);
   const smoothMouseXRef = useRef<number>(0);
   const smoothMouseYRef = useRef<number>(0);
+  const smoothMouseVelXRef = useRef<number>(0);
+  const smoothMouseVelYRef = useRef<number>(0);
   const smoothScrollRef = useRef<number>(0);
+  const smoothAudioRef = useRef<number>(0);
 
   // Lightweight FPS sampler for one-shot adaptive DPR degradation
   const fpsFrameCountRef = useRef<number>(0);
@@ -207,12 +215,26 @@ export function RibbonScene({
       : (entranceClockRef.current - entrance.ribbonStart) / entrance.ribbonDuration;
     const entEased = easeOutCubic(entRaw);
 
-    // 2. Delta-time damped cursor parallax (disabled when frozen/inactive -> returns to 0)
+    // 2. Delta-time damped cursor parallax with weighted momentum (disabled when frozen)
     const targetMouseX = isFrozen || !mouseRef.current.active ? 0 : mouseRef.current.x;
     const targetMouseY = isFrozen || !mouseRef.current.active ? 0 : mouseRef.current.y;
     const mouseDamp = isFrozen ? 1.0 : 1 - Math.exp(-cursor.dampingPerSec * delta);
-    smoothMouseXRef.current += (targetMouseX - smoothMouseXRef.current) * mouseDamp;
-    smoothMouseYRef.current += (targetMouseY - smoothMouseYRef.current) * mouseDamp;
+    const prevMouseX = smoothMouseXRef.current;
+    const prevMouseY = smoothMouseYRef.current;
+    smoothMouseXRef.current += (targetMouseX - prevMouseX) * mouseDamp;
+    smoothMouseYRef.current += (targetMouseY - prevMouseY) * mouseDamp;
+
+    // Gentle velocity-weighted bank/follow damped smoothly to zero at rest
+    const rawVelX = delta > 0.0001 ? (smoothMouseXRef.current - prevMouseX) / delta : 0;
+    const rawVelY = delta > 0.0001 ? (smoothMouseYRef.current - prevMouseY) / delta : 0;
+    const velDamp = isFrozen ? 1.0 : 1 - Math.exp(-9.0 * delta);
+    smoothMouseVelXRef.current += (rawVelX - smoothMouseVelXRef.current) * velDamp;
+    smoothMouseVelYRef.current += (rawVelY - smoothMouseVelYRef.current) * velDamp;
+
+    // Smoothly sample normalized Web Audio energy (zero allocations, zero re-renders)
+    const rawAudio = !isFrozen && getAudioEnergy ? getAudioEnergy() : 0;
+    const audioDamp = isFrozen ? 1.0 : 1 - Math.exp(-10.0 * delta);
+    smoothAudioRef.current += (rawAudio - smoothAudioRef.current) * audioDamp;
 
     // 3. Smooth, reversible scroll progress [0..1] (frozen to 0 when reduced-motion/paused)
     const targetScroll = isFrozen ? 0 : THREE.MathUtils.clamp(scrollProgressRef.current, 0, 1);
@@ -265,12 +287,21 @@ export function RibbonScene({
       );
     }
 
-    // Layer 4: interactionGroup — strictly clamped ±4° cursor rotation & gentle parallax
+    // Layer 4: interactionGroup — silkier weighted cursor rotation strictly clamped ±6°
     const interactionGroup = interactionGroupRef.current;
     if (interactionGroup) {
-      const rotY = THREE.MathUtils.clamp(mx * MAX_CURSOR_ROT, -MAX_CURSOR_ROT, MAX_CURSOR_ROT);
-      const rotX = THREE.MathUtils.clamp(-my * MAX_CURSOR_ROT, -MAX_CURSOR_ROT, MAX_CURSOR_ROT);
-      interactionGroup.rotation.set(rotX, rotY, 0);
+      const momentumRoll = THREE.MathUtils.clamp(smoothMouseVelXRef.current * -0.012, -0.025, 0.025);
+      const rotY = THREE.MathUtils.clamp(
+        (mx + smoothMouseVelXRef.current * 0.03) * MAX_CURSOR_ROT,
+        -MAX_CURSOR_ROT,
+        MAX_CURSOR_ROT
+      );
+      const rotX = THREE.MathUtils.clamp(
+        (-my - smoothMouseVelYRef.current * 0.03) * MAX_CURSOR_ROT,
+        -MAX_CURSOR_ROT,
+        MAX_CURSOR_ROT
+      );
+      interactionGroup.rotation.set(rotX, rotY, momentumRoll);
       interactionGroup.position.set(
         mx * cursor.parallaxX,
         my * cursor.parallaxY,
@@ -314,11 +345,14 @@ export function RibbonScene({
     ribbonMat.uniforms.uDeformIntensity.value = deformIntensity;
     ribbonMat.uniforms.uOpacity.value = entEased;
     ribbonMat.uniforms.uHighlightReveal.value = 0.35 + 0.65 * entEased;
+    ribbonMat.uniforms.uLoopDuration.value = loopDurationSec;
+    ribbonMat.uniforms.uAudioEnergy.value = smoothAudioRef.current * audio.reactivityStrength;
 
     floorMat.uniforms.uTime.value = ambientClockRef.current;
     floorMat.uniforms.uScroll.value = scrollCurve;
     floorMat.uniforms.uMouse.value.set(mx, my);
     floorMat.uniforms.uMotionScale.value = motionScale;
+    floorMat.uniforms.uLoopDuration.value = loopDurationSec;
     floorMat.uniforms.uOpacity.value = entEased * (1.0 - scrollCurve * 0.7);
   });
 

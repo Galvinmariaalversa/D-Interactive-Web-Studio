@@ -11,6 +11,7 @@ export interface HeroCanvasProps {
   mouseRef: React.MutableRefObject<{ x: number; y: number; active: boolean }>;
   isReducedMotion: boolean;
   isPaused?: boolean;
+  getAudioEnergy?: () => number;
   className?: string;
 }
 
@@ -69,6 +70,7 @@ export function HeroCanvas({
   mouseRef,
   isReducedMotion,
   isPaused = false,
+  getAudioEnergy,
   className = '',
 }: HeroCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -207,6 +209,7 @@ export function HeroCanvas({
             isReducedMotion={isReducedMotion}
             isPaused={isPaused}
             isMobile={isMobile}
+            getAudioEnergy={getAudioEnergy}
             onLowPerf={handleLowPerf}
           />
         </Canvas>

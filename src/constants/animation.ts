@@ -50,22 +50,36 @@ export interface HeroAnimationConfig {
     readonly slowFpsThreshold: number;
     readonly slowSampleSeconds: number;
   };
+  readonly audio: {
+    readonly storageKey: string;
+    readonly masterGain: number;
+    readonly fadeInSec: number;
+    readonly fadeOutSec: number;
+    readonly fundamentalHz: number;
+    readonly fifthHz: number;
+    readonly octaveHz: number;
+    readonly shimmerHz: number;
+    readonly filterBaseHz: number;
+    readonly filterLfoDepthHz: number;
+    readonly filterLfoRateHz: number;
+    readonly reactivityStrength: number;
+  };
 }
 
 export const HERO_ANIMATION_CONFIG: HeroAnimationConfig = {
-  loopDurationSec: 14.0,
+  loopDurationSec: 10.0,
   idle: {
-    rotationAmpDeg: 2,
-    floatAmpY: 0.05,
-    floatAmpX: 0.02,
-    deformationIntensity: 0.3,
+    rotationAmpDeg: 3.5,
+    floatAmpY: 0.1,
+    floatAmpX: 0.045,
+    deformationIntensity: 0.36,
   },
   cursor: {
-    maxRotationDeg: 4,
-    dampingPerSec: 6.5,
-    parallaxX: 0.14,
-    parallaxY: 0.09,
-    parallaxZ: 0.06,
+    maxRotationDeg: 6,
+    dampingPerSec: 8.5,
+    parallaxX: 0.2,
+    parallaxY: 0.13,
+    parallaxZ: 0.12,
   },
   entrance: {
     totalDurationSec: 1.2,
@@ -103,6 +117,20 @@ export const HERO_ANIMATION_CONFIG: HeroAnimationConfig = {
     maxDeltaSec: 0.05,
     slowFpsThreshold: 26,
     slowSampleSeconds: 3.5,
+  },
+  audio: {
+    storageKey: 'galvin-hero-sound-enabled',
+    masterGain: 0.11,
+    fadeInSec: 0.65,
+    fadeOutSec: 0.4,
+    fundamentalHz: 73.42, // D2 warm glass root
+    fifthHz: 110.0, // A2 open fifth
+    octaveHz: 146.83, // D3 crystalline core
+    shimmerHz: 329.63, // E4 airy liquid-chrome harmonic
+    filterBaseHz: 520,
+    filterLfoDepthHz: 190,
+    filterLfoRateHz: 0.1, // 10s breathing cycle matching the ribbon loop
+    reactivityStrength: 0.38,
   },
 };
 

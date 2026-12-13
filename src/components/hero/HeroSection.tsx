@@ -1,9 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { Pause, Play } from 'lucide-react';
+import { Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import { HERO_ANIMATION_CONFIG } from '../../constants/animation';
 import { HeroCanvas } from './HeroCanvas';
+import { HeroAudioEngine, saveSoundPreference } from './heroAudioEngine';
 import { Navbar } from './Navbar';
 import { HeroContent } from './HeroContent';
 
@@ -22,12 +23,53 @@ export const HeroSection: React.FC = () => {
   });
 
   const [isPaused, setIsPaused] = useState<boolean>(false);
+  const [isSoundOn, setIsSoundOn] = useState<boolean>(false);
+  const audioEngineRef = useRef<HeroAudioEngine | null>(null);
   const [isReducedMotion, setIsReducedMotion] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   });
 
   const motionDisabled = isReducedMotion || isPaused;
+  const motionDisabledRef = useRef<boolean>(motionDisabled);
+  motionDisabledRef.current = motionDisabled;
+
+  // Lazy-created Web Audio engine lifecycle & tab-visibility ducking
+  useEffect(() => {
+    const engine = new HeroAudioEngine();
+    audioEngineRef.current = engine;
+
+    const handleVisibility = () => {
+      engine.setSuppressed(document.hidden || motionDisabledRef.current);
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      engine.dispose();
+      audioEngineRef.current = null;
+    };
+  }, []);
+
+  // Duck ambient sound smoothly whenever paused or reduced-motion turns on
+  useEffect(() => {
+    audioEngineRef.current?.setSuppressed(
+      (typeof document !== 'undefined' && document.hidden) || motionDisabled
+    );
+  }, [motionDisabled]);
+
+  const handleToggleSound = useCallback(async () => {
+    const engine = audioEngineRef.current;
+    if (!engine) return;
+    const next = !isSoundOn;
+    const active = await engine.setEnabled(next);
+    setIsSoundOn(active);
+    saveSoundPreference(active);
+  }, [isSoundOn]);
+
+  const getAudioEnergy = useCallback(() => {
+    return audioEngineRef.current?.getEnergy() ?? 0;
+  }, []);
 
   // Track prefers-reduced-motion changes
   useEffect(() => {
@@ -276,6 +318,7 @@ export const HeroSection: React.FC = () => {
           mouseRef={mouseRef}
           isReducedMotion={isReducedMotion}
           isPaused={isPaused}
+          getAudioEnergy={getAudioEnergy}
           className="h-full w-full pointer-events-none"
         />
       </div>
@@ -318,22 +361,45 @@ export const HeroSection: React.FC = () => {
         <HeroContent parallaxRef={parallaxRef} />
       </div>
 
-      {/* Accessible Pause-Motion Control (hidden when OS reduced-motion is active) */}
+      {/* Accessible Sound & Pause-Motion Controls (bottom-right) */}
       {!isReducedMotion && (
-        <button
-          type="button"
-          onClick={() => setIsPaused((prev) => !prev)}
-          aria-pressed={isPaused}
-          aria-label={isPaused ? 'Resume background animation' : 'Pause background animation'}
-          title={isPaused ? 'Resume background animation' : 'Pause background animation'}
-          className="absolute bottom-5 right-5 z-40 inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/[0.14] bg-[#05030D]/60 text-[#B8B8C7] backdrop-blur-md transition-colors duration-200 hover:border-white/30 hover:bg-[#0c081d]/80 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] focus-visible:ring-offset-2 focus-visible:ring-offset-[#05030D]"
-        >
-          {isPaused ? (
-            <Play className="h-3.5 w-3.5 translate-x-[0.5px]" aria-hidden="true" />
-          ) : (
-            <Pause className="h-3.5 w-3.5" aria-hidden="true" />
-          )}
-        </button>
+        <div className="absolute bottom-5 right-5 z-40 flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              void handleToggleSound();
+            }}
+            aria-pressed={isSoundOn}
+            aria-label={isSoundOn ? 'Mute ambient sound' : 'Enable ambient sound'}
+            title={isSoundOn ? 'Mute ambient sound' : 'Enable ambient sound'}
+            className={`inline-flex h-9 w-9 items-center justify-center rounded-full border backdrop-blur-md transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] focus-visible:ring-offset-2 focus-visible:ring-offset-[#05030D] ${
+              isSoundOn
+                ? 'border-[#00D9FF]/50 bg-[#0d1228]/80 text-[#00D9FF] shadow-[0_0_16px_rgba(0,217,255,0.22)] hover:border-[#00D9FF]/80'
+                : 'border-white/[0.14] bg-[#05030D]/60 text-[#B8B8C7] hover:border-white/30 hover:bg-[#0c081d]/80 hover:text-white'
+            }`}
+          >
+            {isSoundOn ? (
+              <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+            ) : (
+              <VolumeX className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsPaused((prev) => !prev)}
+            aria-pressed={isPaused}
+            aria-label={isPaused ? 'Resume background animation' : 'Pause background animation'}
+            title={isPaused ? 'Resume background animation' : 'Pause background animation'}
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/[0.14] bg-[#05030D]/60 text-[#B8B8C7] backdrop-blur-md transition-colors duration-200 hover:border-white/30 hover:bg-[#0c081d]/80 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] focus-visible:ring-offset-2 focus-visible:ring-offset-[#05030D]"
+          >
+            {isPaused ? (
+              <Play className="h-3.5 w-3.5 translate-x-[0.5px]" aria-hidden="true" />
+            ) : (
+              <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+          </button>
+        </div>
       )}
     </section>
   );
