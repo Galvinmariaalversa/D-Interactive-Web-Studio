@@ -3,7 +3,7 @@
 @theme {
   --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
   --font-sans: "Inter", system-ui, -apple-system, sans-serif;
-  --color-base: #05030D;
+  --color-bg-base: #05030D;
   --color-electric-purple: #7928FF;
   --color-neon-violet: #A855F7;
   --color-electric-blue: #2563FF;
